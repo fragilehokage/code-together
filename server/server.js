@@ -21,15 +21,15 @@ const app = express();
 app.set('trust proxy', 1);
 
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || ALLOWED_ORIGINS.includes(origin)) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error(`Origin ${origin} is not allowed by CORS`));
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const origin = req.header('Origin');
+    if (!origin) {
+      return callback(null, { origin: true, credentials: true });
+    }
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+    const sameOrigin = `${req.protocol}://${req.get('host')}`;
+    const allowed = normalizedOrigin === sameOrigin || ALLOWED_ORIGINS.includes(normalizedOrigin);
+    callback(null, { origin: allowed, credentials: allowed });
   })
 );
 app.use(express.json({ limit: '2mb' }));
