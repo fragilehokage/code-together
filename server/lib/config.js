@@ -7,6 +7,7 @@
 const PORT = Number(process.env.PORT) || 4050;
 const MONGO_URI = process.env.MONGO_URI;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const PISTON_API_URL = (process.env.PISTON_API_URL || 'https://emkc.org/api/v2/piston').replace(/\/+$/, '');
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const IS_PRODUCTION = NODE_ENV === 'production';
 const DB_NAME = process.env.MONGO_DB_NAME || 'collaborative_ide';
@@ -37,6 +38,7 @@ module.exports = {
   PORT,
   MONGO_URI,
   GEMINI_API_KEY,
+  PISTON_API_URL,
   NODE_ENV,
   IS_PRODUCTION,
   DB_NAME,

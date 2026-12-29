@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import Editor from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 
@@ -23,17 +23,17 @@ import './App.css';
 function getRoomFromPath() {
   const parts = window.location.pathname.split('/');
   const idx = parts.indexOf('room');
-  return idx !== -1 && parts[idx + 1] ? parts[idx + 1] : null;
+  return idx !== -1 && parts[idx + 1] ? decodeURIComponent(parts[idx + 1]) : null;
 }
 
 export default function App() {
   // ── Telemetry log ─────────────────────────────────────────────────────────
   const [logs, setLogs] = useState([]);
-  const addLog = (text, type = 'INFO') => {
+  const addLog = useCallback((text, type = 'INFO') => {
     setLogs((prev) =>
       [{ text, timestamp: new Date().toLocaleTimeString(), type }, ...prev].slice(0, 15)
     );
-  };
+  }, []);
 
   // ── Network chaos params ──────────────────────────────────────────────────
   const [latency, setLatency] = useState(0);
@@ -55,6 +55,8 @@ export default function App() {
     yFilesMapRef,
     yFileMetadataMapRef,
     awarenessRef,
+    yjsReady,
+    localClientId,
     files,
     fileMetadata,
     activeFile,
@@ -63,15 +65,18 @@ export default function App() {
     dynamicStyles,
     bindingRef,
     modelsRef,
+    bootstrapDefaultFile,
   } = useYjs(currentRoom, addLog);
 
   // ── WebSocket sync ────────────────────────────────────────────────────────
-  const { socketRef } = useWebSocket({
+  const { syncState } = useWebSocket({
     currentRoom,
+    yjsReady,
     yDocRef,
     awarenessRef,
     addLog,
     networkParamsRef,
+    onSyncReady: bootstrapDefaultFile,
   });
 
   // ── Editor refs & ready flag ──────────────────────────────────────────────
@@ -95,6 +100,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [aiAvailable, setAiAvailable] = useState(false);
+  const [dbAvailable, setDbAvailable] = useState(true);
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
 
   // ── Code runner state ─────────────────────────────────────────────────────
@@ -102,12 +108,19 @@ export default function App() {
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [stdin, setStdin] = useState(''); // Fix #5: stdin for interactive programs
+  const [lastRunError, setLastRunError] = useState('');
 
-  // ── Server health / AI availability ──────────────────────────────────────
+  // ── Server health / AI & DB availability ─────────────────────────────────
   useEffect(() => {
     checkHealth()
-      .then((data) => setAiAvailable(!!data.ai))
-      .catch(() => setAiAvailable(false));
+      .then((data) => {
+        setAiAvailable(!!data.ai);
+        setDbAvailable(!!data.db);
+      })
+      .catch(() => {
+        setAiAvailable(false);
+        setDbAvailable(false);
+      });
   }, []);
 
   // ── Handle browser back/forward ───────────────────────────────────────────
@@ -146,7 +159,7 @@ export default function App() {
     }
 
     setSelectedLanguage(model.getLanguageId());
-  }, [activeFile, editorReady]);
+  }, [activeFile, editorReady, yFilesMapRef, bindingRef, modelsRef, awarenessRef]);
 
   // ── Callbacks ─────────────────────────────────────────────────────────────
   const handleEditorDidMount = (editor, monaco) => {
@@ -160,7 +173,7 @@ export default function App() {
     const finalRoom = roomInput.trim() || 'default-room';
     const finalUser = usernameInput.trim() || `Dev #${Math.floor(Math.random() * 1000)}`;
     sessionStorage.setItem('username', finalUser);
-    window.history.pushState(null, '', `/room/${finalRoom}`);
+    window.history.pushState(null, '', `/room/${encodeURIComponent(finalRoom)}`);
     setCurrentRoom(finalRoom);
   };
 
@@ -264,8 +277,9 @@ export default function App() {
     }
 
     // Remote execution via Piston
+    setLastRunError('');
     try {
-    const result = await runCodeOnServer({ code, language, stdin });
+      const result = await runCodeOnServer({ code, language, stdin });
       const elapsed = (performance.now() - t0).toFixed(2);
       const output = [];
 
@@ -274,6 +288,11 @@ export default function App() {
       if (result.stderr) result.stderr.split('\n').filter(Boolean).forEach((l) => output.push({ text: l, type: 'error' }));
       if (output.length === 0) output.push({ text: '(Program ran with no output)', type: 'info' });
 
+      const errText = [result.compile_output, result.stderr].filter(Boolean).join('\n').trim();
+      if (result.exit_code !== 0 && errText) {
+        setLastRunError(errText);
+      }
+
       const success = result.exit_code === 0;
       const footer = success
         ? [{ text: '', type: 'divider' }, { text: `✔ Exited with code ${result.exit_code}`, type: 'success' }, { text: `  ${elapsed} ms · ${result.language} ${result.version}`, type: 'meta', ts: endTs() }]
@@ -281,6 +300,7 @@ export default function App() {
 
       setTerminalLogs((prev) => [...prev, ...output, ...footer]);
     } catch (err) {
+      setLastRunError(err.message);
       setTerminalLogs((prev) => [...prev,
         { text: `✖ ${err.message}`, type: 'error' },
         { text: '', type: 'divider' },
@@ -315,6 +335,7 @@ export default function App() {
 
       <Header
         currentRoom={currentRoom}
+        syncState={syncState}
         theme={theme}
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         onLeaveRoom={handleLeaveRoom}
@@ -334,10 +355,17 @@ export default function App() {
         showSettings={showSettings}
         setShowSettings={setShowSettings}
         isAiOpen={isAiOpen}
-        setIsAiOpen={setIsAiOpen}
+        setIsAiOpen={(open) => {
+          setIsAiOpen(open);
+          if (open) setIsTelemetryOpen(false);
+        }}
         aiAvailable={aiAvailable}
+        dbAvailable={dbAvailable}
         isTelemetryOpen={isTelemetryOpen}
-        setIsTelemetryOpen={setIsTelemetryOpen}
+        setIsTelemetryOpen={(open) => {
+          setIsTelemetryOpen(open);
+          if (open) setIsAiOpen(false);
+        }}
       />
 
       {/* Main content region */}
@@ -348,7 +376,7 @@ export default function App() {
           fileMetadata={fileMetadata}
           activeFile={activeFile}
           setActiveFile={setActiveFile}
-          awarenessRef={awarenessRef}
+          localClientId={localClientId}
           collaborators={collaborators}
           yFilesMapRef={yFilesMapRef}
           yFileMetadataMapRef={yFileMetadataMapRef}
@@ -401,6 +429,7 @@ export default function App() {
           getEditorCode={getEditorCode}
           onApplyFix={applyAiFix}
           aiAvailable={aiAvailable}
+          lastRunError={lastRunError}
         />
 
         <TelemetrySidebar

@@ -9,6 +9,10 @@ const { getGeminiModel } = require('../lib/gemini');
 
 const router = Router();
 
+const MAX_CODE_CHARS = 40_000;
+const MAX_HISTORY_ITEMS = 12;
+const MAX_MESSAGE_CHARS = 8_000;
+
 // ── Chat ──────────────────────────────────────────────────────────────────────
 router.post('/chat', async (req, res) => {
   const geminiModel = getGeminiModel();
@@ -17,19 +21,29 @@ router.post('/chat', async (req, res) => {
   }
 
   const { message, code, language, history } = req.body;
-  if (!message) return res.status(400).json({ error: 'message is required' });
+  if (typeof message !== 'string' || !message.trim()) {
+    return res.status(400).json({ error: 'message is required' });
+  }
+  if (message.length > MAX_MESSAGE_CHARS) {
+    return res.status(413).json({ error: `message exceeds ${MAX_MESSAGE_CHARS} characters` });
+  }
+
+  const safeCode = typeof code === 'string' ? code.slice(0, MAX_CODE_CHARS) : '';
+  const safeHistory = Array.isArray(history) ? history.slice(-MAX_HISTORY_ITEMS) : [];
 
   try {
     const systemPrompt = `You are an expert AI coding assistant embedded in a real-time collaborative IDE.
 You help developers understand, write, fix, and improve code.
-${code ? `\nThe developer is currently working on a ${language || 'code'} file. Here is the current code:\n\`\`\`${language || ''}\n${code}\n\`\`\`` : ''}
+${safeCode ? `\nThe developer is currently working on a ${language || 'code'} file. Here is the current code:\n\`\`\`${language || ''}\n${safeCode}\n\`\`\`` : ''}
 Keep responses concise, practical, and well-formatted with code blocks where helpful.
 When suggesting code fixes, provide the complete corrected snippet.`;
 
-    const chatHistory = (history || []).map((msg) => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.content }],
-    }));
+    const chatHistory = safeHistory
+      .filter((msg) => msg && typeof msg.content === 'string')
+      .map((msg) => ({
+        role: msg.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: msg.content.slice(0, MAX_MESSAGE_CHARS) }],
+      }));
 
     const chat = geminiModel.startChat({
       history: [
@@ -55,10 +69,16 @@ router.post('/fix', async (req, res) => {
   }
 
   const { code, language, error: runtimeError } = req.body;
-  if (!code) return res.status(400).json({ error: 'code is required' });
+  if (typeof code !== 'string' || !code.length) {
+    return res.status(400).json({ error: 'code is required' });
+  }
+  if (code.length > MAX_CODE_CHARS) {
+    return res.status(413).json({ error: `code exceeds ${MAX_CODE_CHARS} characters` });
+  }
 
   try {
-    const prompt = `Fix the following ${language || 'code'} code${runtimeError ? ` that has this error: "${runtimeError}"` : ''}.
+    const safeError = typeof runtimeError === 'string' ? runtimeError.slice(0, 2000) : '';
+    const prompt = `Fix the following ${language || 'code'} code${safeError ? ` that has this error: "${safeError}"` : ''}.
 Return ONLY the corrected code with no explanation, wrapped in a code block.
 
 \`\`\`${language || ''}

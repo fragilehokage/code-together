@@ -92,6 +92,7 @@ export default function AiPanel({
   getEditorCode,
   onApplyFix,
   aiAvailable,
+  lastRunError = '',
 }) {
   const welcomeMessage = aiAvailable
     ? 'Ask a question about your code, or click "Fix" to have it corrected automatically.'
@@ -110,7 +111,7 @@ export default function AiPanel({
       }
       return prev;
     });
-  }, [aiAvailable]);
+  }, [welcomeMessage]);
 
   useEffect(() => {
     if (bodyRef.current) {
@@ -160,7 +161,11 @@ export default function AiPanel({
 
     try {
       const code = getEditorCode();
-      const { fixedCode } = await fixCodeWithAi({ code, language: selectedLanguage });
+      const { fixedCode } = await fixCodeWithAi({
+        code,
+        language: selectedLanguage,
+        error: lastRunError || undefined,
+      });
       if (fixedCode && onApplyFix) {
         onApplyFix(fixedCode);
         setMessages((prev) => [

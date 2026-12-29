@@ -4,12 +4,6 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /api/health
-    # Required for WebSocket support on Render
-    # The Connection and Upgrade headers must be forwarded
-    headers:
-      - path: /ws
-        name: Connection
-        value: Upgrade
     envVars:
       - key: NODE_ENV
         value: production
@@ -18,6 +12,8 @@ services:
       - key: MONGO_URI
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: PISTON_API_URL
         sync: false
       - key: CLIENT_ORIGIN
         sync: false

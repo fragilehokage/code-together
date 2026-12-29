@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import * as Y from 'yjs';
 import { getFileIcon } from '../utils/fileUtils';
 
@@ -7,7 +7,7 @@ export default function Sidebar({
   fileMetadata,
   activeFile,
   setActiveFile,
-  awarenessRef,
+  localClientId,
   collaborators,
   yFilesMapRef,
   yFileMetadataMapRef,
@@ -28,15 +28,16 @@ export default function Sidebar({
 
   const handleCreateFile = (e) => {
     e.preventDefault();
-    if (!newFileName.trim()) return;
+    const trimmedName = newFileName.trim();
+    if (!trimmedName) return;
 
-    if (yFilesMapRef.current.has(newFileName)) {
+    if (yFilesMapRef.current.has(trimmedName)) {
       alert('A file with that name already exists.');
       return;
     }
 
     const newText = new Y.Text();
-    const ext = newFileName.split('.').pop().toLowerCase();
+    const ext = trimmedName.split('.').pop().toLowerCase();
     if (ext === 'html') {
       newText.insert(0, '<!DOCTYPE html>\n<html>\n<head>\n  <title>Page</title>\n</head>\n<body>\n\n</body>\n</html>\n');
     } else if (ext === 'css') {
@@ -45,15 +46,15 @@ export default function Sidebar({
       newText.insert(0, '');
     }
 
-    yFilesMapRef.current.set(newFileName, newText);
+    yFilesMapRef.current.set(trimmedName, newText);
 
     const creator = sessionStorage.getItem('username') || 'Unknown';
     const creationTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    yFileMetadataMapRef.current.set(newFileName, { createdBy: creator, createdAt: creationTime });
+    yFileMetadataMapRef.current.set(trimmedName, { createdBy: creator, createdAt: creationTime });
 
     setNewFileName('');
     setShowNewFileForm(false);
-    setActiveFile(newFileName);
+    setActiveFile(trimmedName);
   };
 
   const handleDeleteFile = (filename, e) => {
@@ -267,7 +268,7 @@ export default function Sidebar({
               />
               <span style={{ color: 'var(--text-primary)', fontSize: '12px' }}>
                 {peer.name}
-                {peer.clientId === awarenessRef.current?.clientID ? ' (you)' : ''}
+                {peer.clientId === localClientId ? ' (you)' : ''}
               </span>
             </div>
           ))}

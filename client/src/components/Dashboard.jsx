@@ -1,5 +1,3 @@
-import React from 'react';
-
 const randomRooms = ['morning-session', 'team-review', 'dev-work', 'pair-coding', 'bug-fix', 'feature-build', 'quick-fix'];
 const randomUsers = ['alex', 'sam', 'jordan', 'taylor', 'morgan', 'casey', 'riley', 'drew'];
 

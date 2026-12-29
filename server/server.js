@@ -31,7 +31,7 @@ const rateLimit = require('express-rate-limit');
 const { PORT, IS_PRODUCTION, ALLOWED_ORIGINS } = require('./lib/config');
 const { connectToMongoDB, closeConnection } = require('./lib/db');
 const { getGeminiModel } = require('./lib/gemini');
-const { setupWebSocket } = require('./lib/websocket');
+const { setupWebSocket, flushAllRooms } = require('./lib/websocket');
 
 const healthRouter = require('./routes/health');
 const aiRouter = require('./routes/ai');
@@ -107,6 +107,10 @@ setupWebSocket(wss);
 // ── Graceful shutdown ─────────────────────────────────────────────────────────
 async function shutdown(signal) {
   console.log(`\n${signal} received — shutting down gracefully...`);
+
+  // Flush all pending debounced writes to MongoDB before closing
+  await flushAllRooms();
+
   wss.clients.forEach((client) => client.close());
   wss.close();
   server.close(async () => {

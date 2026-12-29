@@ -9,6 +9,7 @@
     "dev:client": "npm run dev --prefix client",
     "build": "npm run build --prefix client",
     "start": "cross-env NODE_ENV=production npm run start --prefix server",
+    "test": "npm test --prefix server",
     "docker:build": "docker compose build",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down"

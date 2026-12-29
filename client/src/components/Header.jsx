@@ -1,7 +1,8 @@
-import React, { useRef, useEffect } from 'react';
+import { useRef, useEffect } from 'react';
 
 export default function Header({
   currentRoom,
+  syncState,
   theme,
   onToggleTheme,
   onLeaveRoom,
@@ -23,6 +24,7 @@ export default function Header({
   isAiOpen,
   setIsAiOpen,
   aiAvailable,
+  dbAvailable = true,
   isTelemetryOpen,
   setIsTelemetryOpen,
 }) {
@@ -87,6 +89,42 @@ export default function Header({
         >
           {currentRoom}
         </span>
+
+        {/* Connection status indicator */}
+        <span
+          style={{
+            fontSize: '11px',
+            padding: '3px 8px',
+            borderRadius: '4px',
+            fontWeight: '600',
+            backgroundColor: syncState === 'ready' ? 'rgba(16,185,129,0.12)'
+              : syncState === 'syncing' ? 'rgba(245,158,11,0.12)'
+              : 'rgba(239,68,68,0.12)',
+            color: syncState === 'ready' ? '#10b981'
+              : syncState === 'syncing' ? '#f59e0b'
+              : '#ef4444',
+          }}
+        >
+          {syncState === 'ready' ? '🟢 Ready'
+            : syncState === 'syncing' ? '🟡 Syncing'
+            : '🔴 Offline'}
+        </span>
+
+        {!dbAvailable && (
+          <span
+            style={{
+              fontSize: '11px',
+              padding: '3px 8px',
+              borderRadius: '4px',
+              fontWeight: '600',
+              backgroundColor: 'rgba(239,68,68,0.12)',
+              color: '#ef4444',
+            }}
+            title="Server reported database unavailable"
+          >
+            DB offline
+          </span>
+        )}
 
         <button
           onClick={onCopyLink}

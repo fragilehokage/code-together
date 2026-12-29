@@ -1,25 +1,39 @@
 import { useState, useEffect } from 'react';
 
+const SETTINGS_KEY = 'collab_ide_editor_settings';
+
+function loadSavedSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
- * Manages Monaco editor preferences (font size, line wrap, minimap, theme)
- * and applies them to the editor instance whenever they change.
- *
- * @param {React.MutableRefObject} editorRef - ref to the Monaco editor instance
- * @param {boolean} editorReady - whether the editor has mounted
- * @returns {{ fontSize, setFontSize, lineWrap, setLineWrap, minimap, setMinimap, theme, setTheme }}
+ * Manages Monaco editor preferences (font size, line wrap, minimap, theme),
+ * persists them in localStorage, and applies them to the editor instance.
  */
 export function useEditorSettings(editorRef, editorReady) {
-  const [fontSize, setFontSize] = useState(14);
-  const [lineWrap, setLineWrap] = useState('on');
-  const [minimap, setMinimap] = useState(false);
-  const [theme, setTheme] = useState('dark');
+  const [initial] = useState(loadSavedSettings);
+  const [fontSize, setFontSize] = useState(() => Number(initial.fontSize) || 14);
+  const [lineWrap, setLineWrap] = useState(() => (initial.lineWrap === 'off' ? 'off' : 'on'));
+  const [minimap, setMinimap] = useState(() => Boolean(initial.minimap));
+  const [theme, setTheme] = useState(() => (initial.theme === 'light' ? 'light' : 'dark'));
 
-  // Sync theme CSS variable on <html>
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
-  // Push options into the live editor instance
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ fontSize, lineWrap, minimap, theme }));
+    } catch {
+      // Ignore storage quota/privacy errors
+    }
+  }, [fontSize, lineWrap, minimap, theme]);
+
   useEffect(() => {
     if (editorRef.current) {
       editorRef.current.updateOptions({

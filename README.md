@@ -49,6 +49,7 @@ Edit `server/.env`:
 |----------|----------|-------------|
 | `MONGO_URI` | Yes | MongoDB connection string |
 | `GEMINI_API_KEY` | No | Enables AI chat and fix |
+| `PISTON_API_URL` | No | Piston API base URL (self-hosted recommended; public `emkc.org` `/execute` is whitelist-only) |
 | `PORT` | No | Default `4050` |
 | `CLIENT_ORIGIN` | No | Comma-separated CORS origins |
 
@@ -153,7 +154,7 @@ Use the same `Dockerfile`. Set these environment variables:
 | AI button shows "(off)" | Set a real `GEMINI_API_KEY` in server env |
 | WebSocket fails in dev | Ensure server runs on port 4050; check `VITE_WS_URL` in `client/.env.development` |
 | CORS errors in production | Add your public URL to `CLIENT_ORIGIN` |
-| Code run fails | Piston API may be temporarily unavailable; retry |
+| Code run fails | Public `emkc.org` Piston `/execute` is whitelist-only (HTTP 401); set `PISTON_API_URL` to a self-hosted Piston instance |
 
 ## License
 

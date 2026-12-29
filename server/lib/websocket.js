@@ -94,6 +94,9 @@ function setupWebSocket(wss) {
     const initialSync = Y.encodeStateAsUpdate(doc);
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(initialSync);
+      // Signal that initial sync is complete — client gates local updates on this
+      ws.send(JSON.stringify({ type: 'SYNC_READY', room: roomName }));
+      console.log(`✅ Sent SYNC_READY to client for room [${roomName}]`);
     }
 
     // Replay existing awareness states from other clients in the room
@@ -154,7 +157,9 @@ function setupWebSocket(wss) {
         });
       }
 
-      const roomHasUsers = Array.from(wss.clients).some((c) => c.room === roomName);
+      const roomHasUsers = Array.from(wss.clients).some(
+        (c) => c.room === roomName && c.readyState === WebSocket.OPEN
+      );
       if (!roomHasUsers) {
         // Flush any pending debounced write before evicting the room
         if (persistTimers.has(roomName)) {
@@ -198,4 +203,43 @@ function setupWebSocket(wss) {
   return heartbeat;
 }
 
-module.exports = { setupWebSocket };
+/**
+ * Immediately persist all rooms that have pending debounced writes.
+ * Called during graceful shutdown to prevent data loss.
+ */
+async function flushAllRooms() {
+  const collection = getCollection();
+  if (!collection) return;
+
+  const promises = [];
+
+  for (const [roomName, doc] of activeRooms.entries()) {
+    // Cancel any pending debounce timer
+    if (persistTimers.has(roomName)) {
+      clearTimeout(persistTimers.get(roomName));
+      persistTimers.delete(roomName);
+    }
+
+    // Persist current state
+    const state = Y.encodeStateAsUpdate(doc);
+    promises.push(
+      collection.updateOne(
+        { room: roomName },
+        {
+          $set: {
+            binaryData: new Binary(Buffer.from(state)),
+            updatedAt: new Date(),
+          },
+        },
+        { upsert: true }
+      ).catch((err) => console.error(`❌ Shutdown persist failed for [${roomName}]:`, err.message))
+    );
+  }
+
+  if (promises.length > 0) {
+    await Promise.all(promises);
+    console.log(`💾 Flushed ${promises.length} room(s) to MongoDB on shutdown`);
+  }
+}
+
+module.exports = { setupWebSocket, flushAllRooms };
