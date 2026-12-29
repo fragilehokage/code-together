@@ -4,9 +4,10 @@ const http = require('node:http');
 const express = require('express');
 const axios = require('axios');
 
-// Ensure config.js does not exit during unit tests
+// Ensure config.js does not exit during unit tests and Judge0 path is active
 process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/collaborative_ide_test';
 delete process.env.GEMINI_API_KEY;
+delete process.env.PISTON_API_URL;
 
 const healthRouter = require('../routes/health');
 const aiRouter = require('../routes/ai');
@@ -83,15 +84,15 @@ test('POST /api/run validates missing and oversized code', async () => {
   }
 });
 
-test('POST /api/run maps Piston 401 to 503 and passes Java class filename on success', async () => {
+test('POST /api/run executes via Judge0 CE and maps 401/errors cleanly', async () => {
   const { server, baseUrl } = await createTestServer();
   const originalPost = axios.post;
 
   try {
-    // 1. Mock Piston 401 whitelist rejection
+    // 1. Mock Judge0 401 rejection -> 503
     axios.post = async () => {
       const err = new Error('Request failed with status code 401');
-      err.response = { status: 401, data: { message: 'Whitelist only' } };
+      err.response = { status: 401, data: { message: 'Unauthorized' } };
       throw err;
     };
 
@@ -100,16 +101,21 @@ test('POST /api/run maps Piston 401 to 503 and passes Java class filename on suc
       body: JSON.stringify({ code: 'console.log(1)', language: 'javascript' }),
     });
     assert.equal(rejected.status, 503);
-    assert.match(rejected.body.error, /whitelist-only/i);
+    assert.match(rejected.body.error, /rejected the request/i);
 
-    // 2. Mock successful Java execution and verify filename matches public class
+    // 2. Mock successful Judge0 submission for Python
+    let capturedUrl = '';
     let capturedPayload = null;
-    axios.post = async (_url, payload) => {
+    axios.post = async (url, payload) => {
+      capturedUrl = url;
       capturedPayload = payload;
       return {
         data: {
-          run: { stdout: 'Hello\n', stderr: '', code: 0 },
-          compile: { stdout: '', stderr: '' },
+          status: { id: 3, description: 'Accepted' },
+          stdout: '42\n',
+          stderr: null,
+          compile_output: null,
+          exit_code: 0,
         },
       };
     };
@@ -117,14 +123,15 @@ test('POST /api/run maps Piston 401 to 503 and passes Java class filename on suc
     const ok = await request(baseUrl, '/api/run', {
       method: 'POST',
       body: JSON.stringify({
-        code: 'public class DemoApp { public static void main(String[] a) {} }',
-        language: 'java',
+        code: 'print(42)',
+        language: 'python',
       }),
     });
     assert.equal(ok.status, 200);
-    assert.equal(ok.body.stdout, 'Hello\n');
+    assert.equal(ok.body.stdout, '42\n');
     assert.equal(ok.body.exit_code, 0);
-    assert.equal(capturedPayload.files[0].name, 'DemoApp.java');
+    assert.match(capturedUrl, /\/submissions\?base64_encoded=false&wait=true$/);
+    assert.equal(capturedPayload.language_id, 71);
   } finally {
     axios.post = originalPost;
     await new Promise((r) => server.close(r));

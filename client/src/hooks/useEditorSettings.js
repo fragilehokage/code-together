@@ -11,10 +11,6 @@ function loadSavedSettings() {
   }
 }
 
-/**
- * Manages Monaco editor preferences (font size, line wrap, minimap, theme),
- * persists them in localStorage, and applies them to the editor instance.
- */
 export function useEditorSettings(editorRef, editorReady) {
   const [initial] = useState(loadSavedSettings);
   const [fontSize, setFontSize] = useState(() => Number(initial.fontSize) || 14);
@@ -30,7 +26,7 @@ export function useEditorSettings(editorRef, editorReady) {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({ fontSize, lineWrap, minimap, theme }));
     } catch {
-      // Ignore storage quota/privacy errors
+      return;
     }
   }, [fontSize, lineWrap, minimap, theme]);
 

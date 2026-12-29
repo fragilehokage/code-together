@@ -1,23 +1,3 @@
-/**
- * server.js — entry point
- *
- * Responsibilities:
- *   1. Load env vars
- *   2. Create Express app + HTTP server
- *   3. Mount API routes
- *   4. Set up WebSocket collaboration
- *   5. Connect to MongoDB, then start listening
- *
- * Business logic lives in:
- *   lib/config.js     — env / constants
- *   lib/db.js         — MongoDB connection
- *   lib/gemini.js     — Gemini AI client
- *   lib/websocket.js  — Yjs room & WS broadcast logic
- *   routes/health.js  — GET  /api/health
- *   routes/ai.js      — POST /api/ai/chat, /api/ai/fix
- *   routes/run.js     — POST /api/run
- */
-
 require('dotenv').config();
 
 const path = require('path');
@@ -37,7 +17,6 @@ const healthRouter = require('./routes/health');
 const aiRouter = require('./routes/ai');
 const runRouter = require('./routes/run');
 
-// ── Express app ───────────────────────────────────────────────────────────────
 const app = express();
 app.set('trust proxy', 1);
 
@@ -55,9 +34,6 @@ app.use(
 );
 app.use(express.json({ limit: '2mb' }));
 
-// ── API routes ────────────────────────────────────────────────────────────────
-
-// Fix #14: rate-limit code execution to 20 runs/minute per IP
 const runLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 20,
@@ -66,7 +42,6 @@ const runLimiter = rateLimit({
   message: { error: 'Too many code execution requests — please wait a moment.' },
 });
 
-// Rate-limit AI endpoints to 30 requests/minute per IP
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
@@ -79,14 +54,11 @@ app.use('/api/health', healthRouter);
 app.use('/api/ai', aiLimiter, aiRouter);
 app.use('/api/run', runLimiter, runRouter);
 
-// ── Serve built client in production ─────────────────────────────────────────
 if (IS_PRODUCTION) {
   const clientDist = path.join(__dirname, '..', 'client', 'dist');
 
-  // Serve static assets with correct MIME types
   app.use(express.static(clientDist, { index: false }));
 
-  // SPA fallback — only for non-API, non-asset routes
   app.use((req, res, next) => {
     if (
       req.path.startsWith('/api') ||
@@ -99,16 +71,13 @@ if (IS_PRODUCTION) {
   });
 }
 
-// ── HTTP + WebSocket server ───────────────────────────────────────────────────
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server, path: '/ws' });
 setupWebSocket(wss);
 
-// ── Graceful shutdown ─────────────────────────────────────────────────────────
 async function shutdown(signal) {
   console.log(`\n${signal} received — shutting down gracefully...`);
 
-  // Flush all pending debounced writes to MongoDB before closing
   await flushAllRooms();
 
   wss.clients.forEach((client) => client.close());
@@ -122,7 +91,6 @@ async function shutdown(signal) {
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-// ── Boot ──────────────────────────────────────────────────────────────────────
 async function start() {
   await connectToMongoDB();
 

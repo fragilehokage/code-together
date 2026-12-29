@@ -1,9 +1,3 @@
-/**
- * MongoDB connection helper.
- * Call connectToMongoDB() once at boot; afterwards import
- * getCollection() wherever you need the documents collection.
- */
-
 const { MongoClient } = require('mongodb');
 const { MONGO_URI, DB_NAME, COLLECTION_NAME } = require('./config');
 

@@ -1,8 +1,3 @@
-/**
- * Maps a file extension to a Monaco editor language identifier.
- * @param {string} filename
- * @returns {string}
- */
 export function getLanguageFromExtension(filename) {
   const ext = filename.split('.').pop().toLowerCase();
   switch (ext) {
@@ -45,11 +40,6 @@ export function getLanguageFromExtension(filename) {
   }
 }
 
-/**
- * Returns a colored badge/icon element for a given filename based on its extension.
- * @param {string} filename
- * @returns {JSX.Element}
- */
 export function getFileIcon(filename) {
   const ext = filename.split('.').pop().toLowerCase();
   switch (ext) {

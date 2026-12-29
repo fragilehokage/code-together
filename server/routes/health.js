@@ -1,8 +1,3 @@
-/**
- * GET /api/health
- * Returns server status, AI availability, DB connectivity, and environment.
- */
-
 const { Router } = require('express');
 const { getGeminiModel } = require('../lib/gemini');
 const { getCollection } = require('../lib/db');

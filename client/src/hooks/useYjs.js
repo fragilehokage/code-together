@@ -2,15 +2,6 @@ import { useRef, useState, useEffect, useCallback } from 'react';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 
-/**
- * Initialises a Yjs document, awareness, and the shared project-files maps
- * for a given room. MongoDB (via WebSocket SYNC_READY) is the single source
- * of truth — we do NOT load stale localStorage state or eagerly create
- * default files before the server snapshot arrives.
- *
- * @param {string|null} currentRoom
- * @param {function} addLog - (text, type) => void
- */
 export function useYjs(currentRoom, addLog) {
   const yDocRef = useRef(null);
   const yFilesMapRef = useRef(null);
@@ -68,7 +59,7 @@ export function useYjs(currentRoom, addLog) {
 
     addLogRef.current?.(`Initialised workspace: ${currentRoom}`, 'INFO');
 
-    // File list observer — also disposes Monaco models for remotely deleted/renamed files
+    // Dispose Monaco models for remotely deleted/renamed files
     const updateFilesList = () => {
       const keys = Array.from(filesMap.keys());
       const keySet = new Set(keys);
@@ -89,7 +80,6 @@ export function useYjs(currentRoom, addLog) {
 
     filesMap.observe(updateFilesList);
 
-    // Metadata observer
     const updateMetadataList = () => {
       const meta = {};
       metadataMap.forEach((val, key) => {
@@ -100,7 +90,6 @@ export function useYjs(currentRoom, addLog) {
 
     metadataMap.observe(updateMetadataList);
 
-    // Awareness → CSS cursors + collaborator list
     const handleAwarenessChange = () => {
       const styles = [];
       const peers = [];
@@ -149,7 +138,7 @@ export function useYjs(currentRoom, addLog) {
 
     awareness.on('change', handleAwarenessChange);
 
-    // Defer initial state pushes to a microtask to satisfy react-hooks/set-state-in-effect
+    // Defer initial state updates to avoid synchronous setState inside useEffect
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
@@ -194,7 +183,6 @@ export function useYjs(currentRoom, addLog) {
     };
   }, [currentRoom]);
 
-  // Called once after WebSocket SYNC_READY confirms the server snapshot is empty
   const bootstrapDefaultFile = useCallback(() => {
     const filesMap = yFilesMapRef.current;
     const metadataMap = yFileMetadataMapRef.current;

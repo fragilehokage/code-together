@@ -1,21 +1,23 @@
-/**
- * Gemini AI client initialisation.
- * Exports `getGeminiModel()` which returns the model instance, or null when
- * the API key is not configured.
- */
-
 const { GoogleGenerativeAI } = require('@google/generative-ai');
-const { GEMINI_API_KEY } = require('./config');
+const { GEMINI_API_KEY, GEMINI_MODEL } = require('./config');
 
-let geminiModel = null;
+let genAI = null;
+let primaryModel = null;
 
 if (GEMINI_API_KEY && GEMINI_API_KEY !== 'your_gemini_api_key_here') {
-  const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-  geminiModel = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+  genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
+  primaryModel = genAI.getGenerativeModel({ model: GEMINI_MODEL });
 }
 
-function getGeminiModel() {
-  return geminiModel;
+function getGeminiModel(modelName) {
+  if (!genAI) return null;
+  if (!modelName || modelName === GEMINI_MODEL) return primaryModel;
+  return genAI.getGenerativeModel({ model: modelName });
 }
 
-module.exports = { getGeminiModel };
+function getGeminiModelCandidates() {
+  const candidates = [GEMINI_MODEL, 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+  return [...new Set(candidates)];
+}
+
+module.exports = { getGeminiModel, getGeminiModelCandidates };

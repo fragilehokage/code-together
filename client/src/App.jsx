@@ -19,7 +19,6 @@ import AiPanel from './components/AiPanel';
 
 import './App.css';
 
-// ── SPA routing helper ────────────────────────────────────────────────────────
 function getRoomFromPath() {
   const parts = window.location.pathname.split('/');
   const idx = parts.indexOf('room');
@@ -27,7 +26,6 @@ function getRoomFromPath() {
 }
 
 export default function App() {
-  // ── Telemetry log ─────────────────────────────────────────────────────────
   const [logs, setLogs] = useState([]);
   const addLog = useCallback((text, type = 'INFO') => {
     setLogs((prev) =>
@@ -35,21 +33,17 @@ export default function App() {
     );
   }, []);
 
-  // ── Network chaos params ──────────────────────────────────────────────────
   const [latency, setLatency] = useState(0);
   const [packetLoss, setPacketLoss] = useState(0);
   const networkParamsRef = useRef({ latency: 0, packetLoss: 0 });
   useEffect(() => { networkParamsRef.current = { latency, packetLoss }; }, [latency, packetLoss]);
 
-  // ── SPA routing ───────────────────────────────────────────────────────────
   const [currentRoom, setCurrentRoom] = useState(getRoomFromPath());
   const isDashboard = !currentRoom;
 
-  // Dashboard form state
   const [roomInput, setRoomInput] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
 
-  // ── Yjs (files, awareness, collaborators) ────────────────────────────────
   const {
     yDocRef,
     yFilesMapRef,
@@ -68,7 +62,6 @@ export default function App() {
     bootstrapDefaultFile,
   } = useYjs(currentRoom, addLog);
 
-  // ── WebSocket sync ────────────────────────────────────────────────────────
   const { syncState } = useWebSocket({
     currentRoom,
     yjsReady,
@@ -79,12 +72,10 @@ export default function App() {
     onSyncReady: bootstrapDefaultFile,
   });
 
-  // ── Editor refs & ready flag ──────────────────────────────────────────────
   const editorRef = useRef(null);
   const monacoRef = useRef(null);
   const [editorReady, setEditorReady] = useState(false);
 
-  // ── Editor preferences ────────────────────────────────────────────────────
   const {
     fontSize, setFontSize,
     lineWrap, setLineWrap,
@@ -92,10 +83,8 @@ export default function App() {
     theme, setTheme,
   } = useEditorSettings(editorRef, editorReady);
 
-  // ── Language for the active file ──────────────────────────────────────────
   const [selectedLanguage, setSelectedLanguage] = useState('javascript');
 
-  // ── UI panel state ────────────────────────────────────────────────────────
   const [copiedLink, setCopiedLink] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
@@ -103,14 +92,12 @@ export default function App() {
   const [dbAvailable, setDbAvailable] = useState(true);
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
 
-  // ── Code runner state ─────────────────────────────────────────────────────
   const [terminalLogs, setTerminalLogs] = useState([]);
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
-  const [stdin, setStdin] = useState(''); // Fix #5: stdin for interactive programs
+  const [stdin, setStdin] = useState('');
   const [lastRunError, setLastRunError] = useState('');
 
-  // ── Server health / AI & DB availability ─────────────────────────────────
   useEffect(() => {
     checkHealth()
       .then((data) => {
@@ -123,14 +110,12 @@ export default function App() {
       });
   }, []);
 
-  // ── Handle browser back/forward ───────────────────────────────────────────
   useEffect(() => {
     const onPop = () => setCurrentRoom(getRoomFromPath());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // ── Bind Monaco editor to the active Yjs text ────────────────────────────
   useEffect(() => {
     if (!editorRef.current || !monacoRef.current || !yFilesMapRef.current || !activeFile) return;
 
@@ -161,7 +146,6 @@ export default function App() {
     setSelectedLanguage(model.getLanguageId());
   }, [activeFile, editorReady, yFilesMapRef, bindingRef, modelsRef, awarenessRef]);
 
-  // ── Callbacks ─────────────────────────────────────────────────────────────
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
@@ -213,7 +197,6 @@ export default function App() {
     }
   };
 
-  // ── Code runner ───────────────────────────────────────────────────────────
   const runCode = async () => {
     if (!activeFile || !editorRef.current) return;
     setIsTerminalOpen(true);
@@ -228,7 +211,7 @@ export default function App() {
 
     setTerminalLogs([
       { text: `$ run ${activeFile} (${language})`, type: 'cmd', ts: startTs },
-      { text: '  Executing via server (Piston runtime)...', type: 'info', ts: '' },
+      { text: '  Executing via server...', type: 'info', ts: '' },
     ]);
 
     // Static-analysis shortcuts
@@ -312,7 +295,6 @@ export default function App() {
     }
   };
 
-  // ── Dashboard ─────────────────────────────────────────────────────────────
   if (isDashboard) {
     return (
       <Dashboard
@@ -327,10 +309,8 @@ export default function App() {
     );
   }
 
-  // ── Workspace ─────────────────────────────────────────────────────────────
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', backgroundColor: 'var(--app-bg)', color: 'var(--text-primary)', fontFamily: 'sans-serif', overflow: 'hidden' }}>
-      {/* Inject remote-cursor CSS generated by Yjs awareness */}
       <style>{dynamicStyles}</style>
 
       <Header

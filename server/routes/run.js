@@ -1,24 +1,26 @@
-/**
- * POST /api/run
- * Executes code via a Piston API instance (configurable with PISTON_API_URL)
- * and returns stdout/stderr.
- *
- * NOTE: As of 2026-02-15, the public emkc.org Piston /execute endpoint is
- * whitelist-only (HTTP 401). Set PISTON_API_URL in server/.env to a
- * self-hosted Piston instance (or whitelisted endpoint).
- */
-
 const { Router } = require('express');
 const axios = require('axios');
-const { PISTON_API_URL } = require('../lib/config');
+const { PISTON_API_URL, JUDGE0_API_URL } = require('../lib/config');
 
 const router = Router();
 
 const MAX_CODE_LENGTH = 100_000;
 const MAX_STDIN_LENGTH = 20_000;
 
-// Hardcoded fallbacks — used when the live version check fails
-const FALLBACK_LANG_MAP = {
+const JUDGE0_LANG_MAP = {
+  javascript: { id: 102, language: 'javascript', version: 'Node.js 22.08.0' },
+  typescript: { id: 101, language: 'typescript', version: '5.6.2' },
+  python:     { id: 71,  language: 'python',     version: '3.8.1' },
+  java:       { id: 62,  language: 'java',       version: 'OpenJDK 13.0.1' },
+  cpp:        { id: 54,  language: 'c++',        version: 'GCC 9.2.0' },
+  c:          { id: 50,  language: 'c',          version: 'GCC 9.2.0' },
+  rust:       { id: 108, language: 'rust',       version: '1.85.0' },
+  go:         { id: 107, language: 'go',         version: '1.23.5' },
+  php:        { id: 98,  language: 'php',        version: '8.3.11' },
+  ruby:       { id: 72,  language: 'ruby',       version: '2.7.0' },
+};
+
+const FALLBACK_PISTON_MAP = {
   javascript: { language: 'javascript', version: '18.15.0', ext: 'js' },
   typescript: { language: 'typescript', version: '5.0.3',   ext: 'ts' },
   python:     { language: 'python',     version: '3.10.0',  ext: 'py' },
@@ -31,51 +33,30 @@ const FALLBACK_LANG_MAP = {
   ruby:       { language: 'ruby',       version: '3.0.1',   ext: 'rb' },
 };
 
-// Maps our language identifiers → Piston language name
-const LANG_NAME_MAP = {
-  javascript: 'javascript',
-  typescript: 'typescript',
-  python:     'python',
-  java:       'java',
-  cpp:        'c++',
-  c:          'c',
-  rust:       'rust',
-  go:         'go',
-  php:        'php',
-  ruby:       'ruby',
-};
-
-// Resolved at startup; falls back to FALLBACK_LANG_MAP on error
-let PISTON_LANG_MAP = { ...FALLBACK_LANG_MAP };
+let PISTON_LANG_MAP = { ...FALLBACK_PISTON_MAP };
 
 async function resolvePistonVersions() {
+  if (!PISTON_API_URL) return;
   try {
     const { data: runtimes } = await axios.get(`${PISTON_API_URL}/runtimes`, { timeout: 8000 });
-
     const resolved = {};
-    for (const [ourKey, pistonName] of Object.entries(LANG_NAME_MAP)) {
+    for (const [ourKey, fallback] of Object.entries(FALLBACK_PISTON_MAP)) {
       const matches = runtimes
-        .filter((r) => r.language === pistonName || r.aliases?.includes(pistonName))
+        .filter((r) => r.language === fallback.language || r.aliases?.includes(fallback.language))
         .sort((a, b) => {
           const parts = (v) => v.split('.').map(Number);
           const [aMaj, aMin = 0, aPat = 0] = parts(a.version);
           const [bMaj, bMin = 0, bPat = 0] = parts(b.version);
           return bMaj - aMaj || bMin - aMin || bPat - aPat;
         });
-
-      const fallback = FALLBACK_LANG_MAP[ourKey];
       resolved[ourKey] = matches.length > 0
         ? { language: matches[0].language, version: matches[0].version, ext: fallback.ext }
         : fallback;
     }
-
     PISTON_LANG_MAP = resolved;
-    console.log(
-      `✅  Piston runtimes resolved from ${PISTON_API_URL}:`,
-      Object.entries(resolved).map(([k, v]) => `${k}@${v.version}`).join(', ')
-    );
+    console.log(`✅  Piston runtimes resolved from ${PISTON_API_URL}`);
   } catch (err) {
-    console.warn(`⚠️  Could not fetch Piston runtimes from ${PISTON_API_URL} — using fallbacks.`, err.message);
+    console.warn(`⚠️  Could not fetch Piston runtimes from ${PISTON_API_URL}:`, err.message);
   }
 }
 
@@ -89,7 +70,60 @@ function getEntryFilename(language, code, ext) {
   return `main.${ext || 'txt'}`;
 }
 
-// ── Route ─────────────────────────────────────────────────────────────────────
+async function runViaJudge0({ code, language, stdin }) {
+  const langConfig = JUDGE0_LANG_MAP[language] || JUDGE0_LANG_MAP.javascript;
+  const response = await axios.post(
+    `${JUDGE0_API_URL}/submissions?base64_encoded=false&wait=true`,
+    {
+      source_code: code,
+      language_id: langConfig.id,
+      stdin: typeof stdin === 'string' ? stdin : '',
+    },
+    { timeout: 25000 }
+  );
+
+  const data = response.data || {};
+  const accepted = data.status?.id === 3;
+  const fallbackErr = !accepted && !data.stderr && !data.compile_output
+    ? (data.message || data.status?.description || 'Execution failed')
+    : '';
+
+  return {
+    stdout:         data.stdout || '',
+    stderr:         data.stderr || fallbackErr,
+    compile_output: data.compile_output || '',
+    exit_code:      typeof data.exit_code === 'number' ? data.exit_code : (accepted ? 0 : 1),
+    language:       langConfig.language,
+    version:        langConfig.version,
+  };
+}
+
+async function runViaPiston({ code, language, stdin }) {
+  const langConfig = PISTON_LANG_MAP[language] || PISTON_LANG_MAP.javascript;
+  const filename = getEntryFilename(langConfig.language, code, langConfig.ext);
+
+  const response = await axios.post(
+    `${PISTON_API_URL}/execute`,
+    {
+      language: langConfig.language,
+      version: langConfig.version,
+      files: [{ name: filename, content: code }],
+      stdin: typeof stdin === 'string' ? stdin : '',
+    },
+    { timeout: 20000 }
+  );
+
+  const { run, compile } = response.data;
+  return {
+    stdout:         run?.stdout || '',
+    stderr:         run?.stderr || '',
+    compile_output: compile?.stderr || compile?.stdout || '',
+    exit_code:      run?.code ?? 0,
+    language:       langConfig.language,
+    version:        langConfig.version,
+  };
+}
+
 router.post('/', async (req, res) => {
   const { code, language, stdin } = req.body;
   if (typeof code !== 'string' || !code.length) {
@@ -102,38 +136,19 @@ router.post('/', async (req, res) => {
     return res.status(413).json({ error: `Input exceeds maximum allowed size (${MAX_STDIN_LENGTH} chars).` });
   }
 
-  const langConfig = PISTON_LANG_MAP[language] || PISTON_LANG_MAP.javascript;
-  const filename = getEntryFilename(langConfig.language, code, langConfig.ext);
-
   try {
-    const response = await axios.post(
-      `${PISTON_API_URL}/execute`,
-      {
-        language: langConfig.language,
-        version: langConfig.version,
-        files: [{ name: filename, content: code }],
-        stdin: typeof stdin === 'string' ? stdin : '',
-      },
-      { timeout: 20000 }
-    );
-
-    const { run, compile } = response.data;
-    res.json({
-      stdout:         run?.stdout || '',
-      stderr:         run?.stderr || '',
-      compile_output: compile?.stderr || compile?.stdout || '',
-      exit_code:      run?.code ?? 0,
-      language:       langConfig.language,
-      version:        langConfig.version,
-    });
+    const result = PISTON_API_URL
+      ? await runViaPiston({ code, language, stdin })
+      : await runViaJudge0({ code, language, stdin });
+    res.json(result);
   } catch (err) {
     const status = err.response?.status;
-    const upstreamMsg = err.response?.data?.message || err.message;
+    const upstreamMsg = err.response?.data?.message || err.response?.data?.error || err.message;
     console.error('❌ Code execution error:', status ? `HTTP ${status} - ${upstreamMsg}` : err.message);
 
     if (status === 401 || status === 403) {
       return res.status(503).json({
-        error: 'Code execution backend rejected the request (public Piston API is whitelist-only). Configure PISTON_API_URL to a self-hosted instance.',
+        error: 'Code execution backend rejected the request. Check PISTON_API_URL or JUDGE0_API_URL.',
         details: upstreamMsg,
       });
     }

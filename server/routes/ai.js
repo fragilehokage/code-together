@@ -1,11 +1,5 @@
-/**
- * AI routes
- *   POST /api/ai/chat  — multi-turn code assistant chat
- *   POST /api/ai/fix   — auto-fix the provided code snippet
- */
-
 const { Router } = require('express');
-const { getGeminiModel } = require('../lib/gemini');
+const { getGeminiModel, getGeminiModelCandidates } = require('../lib/gemini');
 
 const router = Router();
 
@@ -13,10 +7,29 @@ const MAX_CODE_CHARS = 40_000;
 const MAX_HISTORY_ITEMS = 12;
 const MAX_MESSAGE_CHARS = 8_000;
 
-// ── Chat ──────────────────────────────────────────────────────────────────────
+function isTransientError(err) {
+  const msg = err?.message || '';
+  return err?.status === 503 || err?.status === 429 || /503 Service Unavailable|429 Too Many Requests|high demand/i.test(msg);
+}
+
+async function withModelFallback(fn) {
+  const candidates = getGeminiModelCandidates();
+  let lastErr;
+  for (const modelName of candidates) {
+    const model = getGeminiModel(modelName);
+    if (!model) continue;
+    try {
+      return await fn(model);
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientError(err)) throw err;
+    }
+  }
+  throw lastErr;
+}
+
 router.post('/chat', async (req, res) => {
-  const geminiModel = getGeminiModel();
-  if (!geminiModel) {
+  if (!getGeminiModel()) {
     return res.status(503).json({ error: 'AI not configured. Set GEMINI_API_KEY in .env' });
   }
 
@@ -45,26 +58,26 @@ When suggesting code fixes, provide the complete corrected snippet.`;
         parts: [{ text: msg.content.slice(0, MAX_MESSAGE_CHARS) }],
       }));
 
-    const chat = geminiModel.startChat({
-      history: [
-        { role: 'user', parts: [{ text: systemPrompt }] },
-        { role: 'model', parts: [{ text: "Understood! I'm ready to help with your code. What do you need?" }] },
-        ...chatHistory,
-      ],
+    const result = await withModelFallback(async (model) => {
+      const chat = model.startChat({
+        history: [
+          { role: 'user', parts: [{ text: systemPrompt }] },
+          { role: 'model', parts: [{ text: "Understood! I'm ready to help with your code. What do you need?" }] },
+          ...chatHistory,
+        ],
+      });
+      return chat.sendMessage(message);
     });
 
-    const result = await chat.sendMessage(message);
     res.json({ reply: result.response.text() });
   } catch (err) {
     console.error('❌ Gemini chat error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(isTransientError(err) ? 503 : 500).json({ error: err.message });
   }
 });
 
-// ── Fix ───────────────────────────────────────────────────────────────────────
 router.post('/fix', async (req, res) => {
-  const geminiModel = getGeminiModel();
-  if (!geminiModel) {
+  if (!getGeminiModel()) {
     return res.status(503).json({ error: 'AI not configured.' });
   }
 
@@ -85,7 +98,7 @@ Return ONLY the corrected code with no explanation, wrapped in a code block.
 ${code}
 \`\`\``;
 
-    const result = await geminiModel.generateContent(prompt);
+    const result = await withModelFallback((model) => model.generateContent(prompt));
     const text = result.response.text();
     const codeMatch = text.match(/```(?:\w+)?\n([\s\S]*?)```/);
     const fixedCode = codeMatch ? codeMatch[1].trim() : text.trim();
@@ -93,7 +106,7 @@ ${code}
     res.json({ fixedCode, explanation: text });
   } catch (err) {
     console.error('❌ Gemini fix error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(isTransientError(err) ? 503 : 500).json({ error: err.message });
   }
 });
 
