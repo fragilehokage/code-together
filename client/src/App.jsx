@@ -364,8 +364,8 @@ export default function App() {
         />
 
         {/* Editor + terminal column */}
-        <div style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
-          <div style={{ flexGrow: 1, position: 'relative' }}>
+        <div style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', height: '100%', position: 'relative', overflow: 'hidden' }}>
+          <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
             {activeFile ? (
               <Editor
                 height="100%"
